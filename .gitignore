@@ -1,0 +1,5 @@
+dist/
+/vps-monitor
+config.env
+*.key
+*.pem

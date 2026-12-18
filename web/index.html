@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VPS Monitor</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%232a78d6'/%3E%3Cpath d='M3 10l3-3 2 2 5-5' stroke='white' stroke-width='1.6' fill='none'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true"></span>
+      <div>
+        <h1 id="host-name">VPS Monitor</h1>
+        <p id="host-sub" class="muted">Connexion…</p>
+      </div>
+    </div>
+    <nav class="tabs" role="tablist" aria-label="Sections">
+      <button role="tab" data-tab="overview" aria-selected="true">Vue d'ensemble</button>
+      <button role="tab" data-tab="sites" aria-selected="false">Sites</button>
+      <button role="tab" data-tab="visitors" aria-selected="false">Visiteurs</button>
+      <button role="tab" data-tab="logs" aria-selected="false">Logs</button>
+      <button role="tab" data-tab="connections" aria-selected="false">Connexions</button>
+    </nav>
+    <div class="who">
+      <button id="alert-badge" class="alert-badge" type="button" data-goto="overview" hidden></button>
+      <span id="live-dot" class="live-dot" title="Mise à jour en direct"></span>
+      <span id="me" class="muted"></span>
+    </div>
+  </header>
+
+  <main>
+    <div id="global-error" class="banner banner-critical" hidden></div>
+
+    <!-- VUE D'ENSEMBLE -->
+    <section id="tab-overview" class="tab-panel">
+      <div class="tiles hero" id="hero"></div>
+      <div class="export-row">
+        <span class="muted small">Exporter :</span>
+        <button class="btn" type="button" data-export="/api/export/history.csv">Métriques 1 h (CSV)</button>
+        <button class="btn" type="button" data-export="/api/export/report.json">Rapport complet (JSON)</button>
+      </div>
+      <article class="card" id="alerts-card">
+        <header class="card-head"><h2>Alertes actives</h2><span class="muted small" id="alerts-meta"></span></header>
+        <div id="alerts"></div>
+      </article>
+      <div class="tiles" id="tiles"></div>
+      <div class="grid-2">
+        <article class="card">
+          <header class="card-head"><h2>CPU et mémoire</h2><span class="muted small">dernière heure · %</span></header>
+          <div class="legend" id="legend-sys"></div>
+          <div class="chart" id="chart-sys"></div>
+        </article>
+        <article class="card">
+          <header class="card-head"><h2>Trafic réseau</h2><span class="muted small">dernière heure · par seconde</span></header>
+          <div class="legend" id="legend-net"></div>
+          <div class="chart" id="chart-net"></div>
+        </article>
+        <article class="card">
+          <header class="card-head"><h2>Disque — lecture / écriture</h2><span class="muted small">dernière heure · par seconde</span></header>
+          <div class="legend" id="legend-io"></div>
+          <div class="chart" id="chart-io"></div>
+        </article>
+        <article class="card">
+          <header class="card-head"><h2>Pression (PSI)</h2><span class="muted small">% du temps avec des tâches bloquées · 10 s</span></header>
+          <div class="legend" id="legend-psi"></div>
+          <div class="chart" id="chart-psi"></div>
+        </article>
+      </div>
+      <div class="grid-2">
+        <article class="card">
+          <header class="card-head"><h2>Sites</h2><button class="link" data-goto="sites">Détails →</button></header>
+          <div id="sites-mini"></div>
+        </article>
+        <article class="card">
+          <header class="card-head"><h2>Services système</h2></header>
+          <div id="services"></div>
+        </article>
+      </div>
+      <article class="card">
+        <header class="card-head">
+          <h2>Processus les plus gourmands</h2>
+          <div class="seg" role="group" aria-label="Trier par">
+            <button type="button" data-procsort="cpu" aria-pressed="true">CPU</button>
+            <button type="button" data-procsort="mem" aria-pressed="false">Mémoire</button>
+          </div>
+        </header>
+        <div id="procs"></div>
+      </article>
+      <div class="grid-2">
+        <article class="card">
+          <header class="card-head"><h2>Système</h2></header>
+          <div id="sysinfo"></div>
+        </article>
+        <article class="card">
+          <header class="card-head"><h2>Interfaces réseau</h2><span class="muted small">débit instantané · cumul depuis le boot</span></header>
+          <div id="ifaces"></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- SITES -->
+    <section id="tab-sites" class="tab-panel" hidden>
+      <div id="sites-error" class="banner banner-warning" hidden></div>
+      <div class="tiles" id="sites-kpis"></div>
+      <div class="site-grid" id="site-cards"></div>
+      <div class="grid-2">
+        <article class="card">
+          <header class="card-head"><h2>Connexions actives</h2><span class="muted small">cloudflared → conteneur · 1 h</span></header>
+          <div class="legend" id="legend-conns"></div>
+          <div class="chart" id="chart-conns"></div>
+        </article>
+        <article class="card">
+          <header class="card-head"><h2>Latence du health check</h2><span class="muted small">ms · 1 h</span></header>
+          <div class="legend" id="legend-lat"></div>
+          <div class="chart" id="chart-lat"></div>
+        </article>
+        <article class="card">
+          <header class="card-head"><h2>CPU par site</h2><span class="muted small">% de la machine · 1 h</span></header>
+          <div class="legend" id="legend-scpu"></div>
+          <div class="chart" id="chart-scpu"></div>
+        </article>
+        <article class="card">
+          <header class="card-head"><h2>Mémoire par site</h2><span class="muted small">1 h</span></header>
+          <div class="legend" id="legend-smem"></div>
+          <div class="chart" id="chart-smem"></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- VISITEURS -->
+    <section id="tab-visitors" class="tab-panel" hidden>
+      <div id="visitors-body"><p class="muted">Chargement…</p></div>
+    </section>
+
+    <!-- LOGS -->
+    <section id="tab-logs" class="tab-panel" hidden>
+      <div class="filters">
+        <label>Source <select id="log-source"></select></label>
+        <label>Niveau
+          <select id="log-priority">
+            <option value="">Tous</option>
+            <option value="3">Erreurs et plus</option>
+            <option value="4">Avertissements et plus</option>
+            <option value="6">Info et plus</option>
+          </select>
+        </label>
+        <label>Lignes
+          <select id="log-count"><option>100</option><option selected>200</option><option>500</option><option>1000</option></select>
+        </label>
+        <label class="grow">Filtrer <input id="log-filter" type="search" placeholder="texte contenu dans le message…"></label>
+        <label class="toggle"><input id="log-live" type="checkbox"> En direct</label>
+        <button id="log-refresh" class="btn" type="button">Rafraîchir</button>
+      </div>
+      <div class="card export-bar">
+        <strong>Exporter les logs</strong>
+        <label>Période
+          <select id="exp-range">
+            <option value="15m">15 dernières minutes</option>
+            <option value="1h" selected>Dernière heure</option>
+            <option value="6h">6 dernières heures</option>
+            <option value="24h">24 dernières heures</option>
+            <option value="7d">7 derniers jours</option>
+            <option value="30d">30 derniers jours</option>
+            <option value="custom">Dates précises…</option>
+          </select>
+        </label>
+        <span id="exp-custom" class="exp-custom" hidden>
+          <label>Du <input type="datetime-local" id="exp-since"></label>
+          <label>au <input type="datetime-local" id="exp-until"></label>
+        </span>
+        <label>Format
+          <select id="exp-format">
+            <option value="txt">Texte (.log)</option>
+            <option value="csv">CSV (tableur)</option>
+            <option value="json">JSON (NDJSON)</option>
+          </select>
+        </label>
+        <button class="btn primary" id="exp-go" type="button">Télécharger</button>
+        <p class="muted small exp-help">Reprend la source, le niveau et le filtre ci-dessus · 100 000 lignes et 31 jours maximum.</p>
+      </div>
+      <div class="tiles compact" id="log-kpis"></div>
+      <div class="card log-card">
+        <div class="log-meta muted small" id="log-meta"></div>
+        <div class="log-table" id="log-table" role="log"></div>
+      </div>
+    </section>
+
+    <!-- CONNEXIONS -->
+    <section id="tab-connections" class="tab-panel" hidden>
+      <div class="tiles" id="conn-tiles"></div>
+      <div class="grid-2">
+        <article class="card">
+          <header class="card-head"><h2>Connexions entrantes par port</h2></header>
+          <div id="conn-inbound"></div>
+        </article>
+        <article class="card">
+          <header class="card-head"><h2>Sessions SSH et connexions</h2></header>
+          <div id="conn-ssh"></div>
+        </article>
+      </div>
+      <article class="card">
+        <header class="card-head"><h2>Appareils du tailnet</h2></header>
+        <div id="conn-tailscale"></div>
+      </article>
+      <div class="grid-2">
+        <article class="card">
+          <header class="card-head"><h2>Ports en écoute</h2></header>
+          <div id="conn-listeners"></div>
+        </article>
+        <article class="card">
+          <header class="card-head"><h2>Destinations sortantes</h2><span class="muted small">top 10 IP</span></header>
+          <div id="conn-outbound"></div>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>

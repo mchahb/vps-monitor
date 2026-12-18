@@ -1,0 +1,49 @@
+[Unit]
+Description=VPS Monitor — tableau de bord de supervision (tailnet uniquement)
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=vps-monitor
+Group=vps-monitor
+# systemd-journal : lire le journal système + les journaux des utilisateurs app-SLUG
+SupplementaryGroups=systemd-journal adm
+EnvironmentFile=/etc/vps-monitor/config.env
+# Token Cloudflare (Zone Analytics Read) : /etc/credstore/vps-monitor.cf_api_token (root 0600),
+# transmis au seul service, hors environnement. Absent = démarrage normal, onglet Visiteurs vide.
+ImportCredential=vps-monitor.cf_api_token
+ExecStart=/usr/local/bin/vps-monitor
+Restart=on-failure
+RestartSec=5
+
+# Durcissement : lecture seule partout, aucun privilège, aucune capacité.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+UMask=0077
+
+# Plafonds (VPS 4 Go) : le binaire consomme ~15-25 Mo en régime normal.
+MemoryMax=128M
+CPUQuota=25%
+
+[Install]
+WantedBy=multi-user.target

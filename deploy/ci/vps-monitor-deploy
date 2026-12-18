@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# /usr/local/sbin/vps-monitor-deploy — root:root 0755, installé par bootstrap-ci.sh.
+#
+# Appelé via `sudo -n` par le forced-command de la clé CI (utilisateur app-monitor).
+# Lit sur stdin un tar contenant exactement : payload.tar.gz + payload.bundle.
+#   1. vérifie la signature cosign keyless du payload (identité = workflow CI sur main)
+#      AVANT toute modification du système ;
+#   2. installe binaire + unité, redémarre ;
+#   3. health-gate sur /healthz, rollback automatique si KO.
+# Ce script est l'ancre de confiance : il n'est PAS livré par la CI (sinon la CI
+# pourrait assouplir sa propre vérification). Le changer = relancer bootstrap-ci.sh.
+set -euo pipefail
+umask 077
+export HOME=/root PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# Identité OIDC attendue (casse d'origine GitHub), remplacée par bootstrap-ci.sh.
+GH_REPO="__GH_REPO__"
+ID_REGEX="^https://github.com/${GH_REPO//./\\.}/\.github/workflows/deploy\.yml@refs/heads/main$"
+ISSUER="https://token.actions.githubusercontent.com"
+
+BIN=/usr/local/bin/vps-monitor
+UNIT=/etc/systemd/system/vps-monitor.service
+MAX_BYTES=$((64 * 1024 * 1024))
+
+log() { echo "==> $*"; }
+die() { echo "!! $*" >&2; exit 1; }
+
+[[ $EUID -eq 0 ]] || die "doit tourner en root (via sudo)"
+# Pas de comparaison au marqueur (le sed de bootstrap la remplacerait aussi) : on valide le format.
+[[ "$GH_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "script non configuré (lancer bootstrap-ci.sh)"
+command -v cosign >/dev/null || die "cosign absent"
+
+WORK="$(mktemp -d /var/tmp/vps-monitor-deploy.XXXXXX)"
+trap 'rm -rf "$WORK"' EXIT
+cd "$WORK"
+
+log "réception (max $((MAX_BYTES / 1024 / 1024)) Mo)"
+head -c $((MAX_BYTES + 1)) > outer.tar
+(( $(stat -c %s outer.tar) <= MAX_BYTES )) || die "archive trop grosse"
+
+# Contenu exact attendu : aucun chemin, aucun lien, aucun fichier en plus.
+[[ "$(tar -tf outer.tar | LC_ALL=C sort | tr '\n' ' ')" == "payload.bundle payload.tar.gz " ]] \
+  || die "archive externe inattendue"
+tar -xf outer.tar --no-same-owner --no-same-permissions payload.tar.gz payload.bundle
+[[ -f payload.tar.gz && ! -L payload.tar.gz && -f payload.bundle && ! -L payload.bundle ]] || die "fichiers invalides"
+
+log "cosign verify-blob (keyless, identité ${GH_REPO} main)"
+cosign verify-blob --bundle payload.bundle \
+  --certificate-oidc-issuer "$ISSUER" \
+  --certificate-identity-regexp "$ID_REGEX" \
+  payload.tar.gz >/dev/null 2>verify.log || { cat verify.log >&2; die "signature invalide — rien n'a été installé"; }
+
+mkdir payload
+[[ "$(tar -tzf payload.tar.gz | LC_ALL=C sort | tr '\n' ' ')" == "VERSION vps-monitor vps-monitor.service " ]] \
+  || die "payload inattendu"
+tar -xzf payload.tar.gz -C payload --no-same-owner --no-same-permissions
+for f in VERSION vps-monitor vps-monitor.service; do
+  [[ -f "payload/$f" && ! -L "payload/$f" ]] || die "payload/$f invalide"
+done
+NEW_VERSION="$(head -c 64 payload/VERSION | tr -cd '0-9a-f')"
+[[ ${#NEW_VERSION} -ge 12 ]] || die "VERSION invalide"
+
+# Port d'écoute pour le health-gate (même source que le service).
+LISTEN="$(. /etc/vps-monitor/config.env 2>/dev/null; echo "${LISTEN_ADDR:-127.0.0.1:9100}")"
+[[ "$LISTEN" =~ ^127\.0\.0\.1:[0-9]+$ ]] || die "LISTEN_ADDR inattendu : $LISTEN"
+
+log "sauvegarde de la version en place"
+cp -a "$BIN" "$BIN.prev"
+cp -a "$UNIT" "$UNIT.prev"
+
+rollback() {
+  echo "!! health KO — rollback" >&2
+  mv -f "$BIN.prev" "$BIN"
+  mv -f "$UNIT.prev" "$UNIT"
+  systemctl daemon-reload
+  systemctl restart vps-monitor.service || true
+  journalctl -u vps-monitor.service -n 20 --no-pager >&2 || true
+  exit 1
+}
+
+log "installation ${NEW_VERSION:0:12}"
+install -m 0755 -o root -g root payload/vps-monitor "$BIN.new"
+mv -f "$BIN.new" "$BIN"
+install -m 0644 -o root -g root payload/vps-monitor.service "$UNIT"
+systemctl daemon-reload
+systemctl restart vps-monitor.service
+
+# Le health-gate exige la NOUVELLE version : un vieux processus qui répondrait encore ne passe pas.
+log "health-gate http://${LISTEN}/healthz"
+ok=0
+for _ in $(seq 1 20); do
+  if body="$(curl -fsS -m 3 "http://${LISTEN}/healthz" 2>/dev/null)" && [[ "$body" == "ok ${NEW_VERSION:0:12}"* ]]; then
+    ok=1
+    break
+  fi
+  sleep 1
+done
+if [[ $ok -ne 1 ]] || ! systemctl is-active --quiet vps-monitor.service; then
+  rollback
+fi
+
+rm -f "$BIN.prev" "$UNIT.prev"
+log "OK — vps-monitor ${NEW_VERSION:0:12}"
