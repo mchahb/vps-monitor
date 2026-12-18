@@ -1,148 +1,146 @@
 # VPS Monitor
 
-Tableau de bord de supervision pour un serveur Linux (stack type : Cloudflare Tunnel · Tailscale · Podman rootless),
-**accessible uniquement depuis le tailnet**. Un seul binaire Go statique (~8 Mo, ~20 Mo de RAM),
-sans dépendance, interface embarquée.
+Monitoring dashboard for a Linux server (typical stack: Cloudflare Tunnel · Tailscale · rootless Podman),
+**reachable only from the tailnet**. A single static Go binary (~8 MB, ~20 MB of RAM), no dependencies,
+embedded web UI.
 
-| Onglet | Contenu | Source |
+| Tab | Content | Source |
 |---|---|---|
-| Vue d'ensemble | **KPI** (état global, sites en ligne, disponibilité 1 h, visites 24 h, connexions), **alertes actives**, CPU détaillé (user/sys/iowait/**steal**), mémoire (applis/cache/swap), disque (+ inodes), **I/O disque**, réseau, charge, **pression PSI**, courbes 1 h, services, **top processus** (rattachés à leur site/unité), infos système, interfaces | `/proc`, `/sys/block`, `/proc/pressure`, `statfs`, `systemctl show` |
-| Sites | par site : état, **disponibilité 1 h** (barre minute par minute), latence p50/p95, connexions, CPU (en % et en cœurs), RAM / limite / pic, **OOM kills**, **redémarrages détectés**, démarré depuis, PSI du conteneur, visites 24 h et 5xx (Cloudflare) ; courbes connexions / latence / CPU / RAM par site | ingress cloudflared, `/proc/net/tcp`, cgroups v2, health checks |
-| Visiteurs | visites, uniques (hier vs moyenne 7 j), pages vues, 4xx/5xx, cache, bande passante, menaces, uniques/jour 30 j, comparatif par domaine, et par domaine : pays, pages, **référents, appareils, navigateurs**, codes HTTP, heure de pointe | API GraphQL Analytics Cloudflare |
-| Logs | par site (service seul ou tout `app-SLUG`), par service système, noyau ; KPI erreurs/avertissements/débit ; filtre et **flux en direct** | `journalctl -o json` |
-| Connexions | états TCP, connexions entrantes par port, sessions SSH, appareils du tailnet, ports en écoute (avec rôle), destinations sortantes | `/proc/net/tcp`, `who`, `tailscale status` |
+| Overview | **KPIs** (overall status, sites up, 1 h availability, 24 h visits, connections), **active alerts**, detailed CPU (user/sys/iowait/**steal**), memory (apps/cache/swap), disk (+ inodes), **disk I/O**, network, load, **PSI pressure**, 1 h charts, services, **top processes** (mapped to their site/unit), system info, interfaces | `/proc`, `/sys/block`, `/proc/pressure`, `statfs`, `systemctl show` |
+| Sites | per site: status, **1 h availability** (minute-by-minute bar), p50/p95 latency, connections, CPU (% and cores), RAM / limit / peak, **OOM kills**, **detected restarts**, uptime, container PSI, 24 h visits and 5xx (Cloudflare); connection / latency / CPU / RAM charts per site | cloudflared ingress, `/proc/net/tcp`, cgroups v2, health checks |
+| Visitors | visits, uniques (yesterday vs 7-day average), page views, 4xx/5xx, cache, bandwidth, threats, uniques per day over 30 days, per-domain comparison, and per domain: countries, pages, **referrers, devices, browsers**, HTTP codes, peak hour | Cloudflare GraphQL Analytics API |
+| Logs | per site (single service or all of `app-SLUG`), per system service, kernel; errors/warnings/throughput KPIs; filter and **live stream** | `journalctl -o json` |
+| Connections | TCP states, inbound connections per port, SSH sessions, tailnet devices, listening ports (with role), outbound destinations | `/proc/net/tcp`, `who`, `tailscale status` |
 
 ### Exports
 
-| Quoi | Où | Formats |
+| What | Where | Formats |
 |---|---|---|
-| **Logs** sur une période (15 min → 30 j, ou dates précises), avec la source, le niveau et le filtre de l'onglet | onglet Logs → *Exporter les logs* ; « Logs 24 h ↓ » sur chaque carte de site | texte `.log`, CSV (tableur), NDJSON |
-| **Métriques** de la dernière heure (système + chaque site/worker) | Vue d'ensemble → *Métriques 1 h (CSV)* | CSV |
-| **Rapport complet** (état, alertes, services, processus, historique) — à joindre à un incident | Vue d'ensemble → *Rapport complet (JSON)* | JSON |
+| **Logs** over a period (15 min → 30 days, or exact dates), with the tab's source, level and filter | Logs tab → *Export logs*; "Logs 24 h ↓" on each site card | `.log` text, CSV (spreadsheet), NDJSON |
+| **Metrics** for the last hour (system + each site/worker) | Overview → *1 h metrics (CSV)* | CSV |
+| **Full report** (status, alerts, services, processes, history), to attach to an incident | Overview → *Full report (JSON)* | JSON |
 
-Garde-fous : mêmes contrôles d'accès que le reste, 100 000 lignes et 31 jours max, 2 min max,
-sources en liste blanche, noms de fichiers assainis, **cellules CSV neutralisées** (`=`, `+`, `-`, `@`
-préfixés d'une apostrophe : un message de log piégé ne s'exécute pas comme formule dans un tableur).
+Safeguards: same access controls as the rest, 100,000 lines and 31 days max, 2 min max, allow-listed
+sources, sanitised file names, **neutralised CSV cells** (`=`, `+`, `-`, `@` prefixed with an apostrophe:
+a crafted log message does not run as a formula in a spreadsheet).
 
-### Alertes calculées
+### Computed alerts
 
-Recalculées à chaque échantillon (5 s), avec l'heure de première détection : site arrêté · health check en échec ·
-disponibilité < 99 % · OOM kill · RAM d'un site > 85 % de sa limite · redémarrage d'un site · disque ≥ 85 / 95 % ·
-inodes ≥ 85 % · RAM disponible < 10 / 5 % · swap > 50 % · steal ≥ 10 % · PSI mémoire / CPU / I/O · descripteurs de
-fichiers · service en échec ou arrêté · redémarrage requis (unattended-upgrades) · 5xx ≥ 5 % à l'edge Cloudflare.
+Recomputed on every sample (5 s), with the time of first detection: site down · failing health check ·
+availability < 99 % · OOM kill · site RAM > 85 % of its limit · site restart · disk ≥ 85 / 95 % ·
+inodes ≥ 85 % · available RAM < 10 / 5 % · swap > 50 % · steal ≥ 10 % · memory / CPU / I/O PSI · file
+descriptors · failed or stopped service · reboot required (unattended-upgrades) · 5xx ≥ 5 % at the Cloudflare edge.
 
-Consommation mesurée : **~0,4 % d'un cœur et ~18 Mo de RAM** (en scannant ~420 processus toutes les 5 s).
+Measured footprint: **~0.4 % of one core and ~18 MB of RAM** (scanning ~420 processes every 5 s).
 
-## Pourquoi cette architecture
+## Why this architecture
 
-- **Pas de conteneur** : un conteneur rootless ne voit ni `/proc` de l'hôte, ni le journal, ni les cgroups des autres
-  utilisateurs. Le moniteur tourne donc en service systemd natif, sous un utilisateur système **sans aucun privilège**
-  (seulement le groupe `systemd-journal`), avec un durcissement systemd strict (lecture seule, aucune capacité,
-  128 Mo max).
-- **Visiteurs = Cloudflare** : sans reverse proxy local, le trafic arrive par le tunnel directement dans les
-  conteneurs. Il n'existe donc aucun access log local : la seule source fiable est l'edge Cloudflare.
-- **Découverte automatique des sites** : `config.yml` de cloudflared donne `domaine → port`. Le propriétaire du socket
-  en écoute sur ce port (pasta, lancé par `app-SLUG`) donne le slug, donc l'UID, donc le cgroup
-  `user@UID.service/app.slice/SLUG.service` et les logs. Un nouveau site provisionné
-  apparaît tout seul.
-- **« Connexions actives »** = connexions TCP établies entre cloudflared et le conteneur. cloudflared garde un pool de
-  connexions keep-alive : c'est un indicateur de charge concurrente, pas un nombre de visiteurs (pour ça, voir
-  l'onglet Visiteurs).
+- **No container**: a rootless container sees neither the host's `/proc`, nor the journal, nor other users'
+  cgroups. The monitor therefore runs as a native systemd service, under a system user **with no privileges at
+  all** (only the `systemd-journal` group), with strict systemd hardening (read-only, no capabilities, 128 MB max).
+- **Visitors = Cloudflare**: with no local reverse proxy, traffic reaches the containers directly through the
+  tunnel. There is no local access log, so the only reliable source is the Cloudflare edge.
+- **Automatic site discovery**: cloudflared's `config.yml` gives `domain → port`. The owner of the socket
+  listening on that port (pasta, started by `app-SLUG`) gives the slug, hence the UID, hence the cgroup
+  `user@UID.service/app.slice/SLUG.service` and the logs. A newly provisioned site shows up on its own.
+- **"Active connections"** = established TCP connections between cloudflared and the container. cloudflared keeps
+  a pool of keep-alive connections: it is a concurrency indicator, not a visitor count (see the Visitors tab for that).
 
-## Accès : tailnet uniquement
+## Access: tailnet only
 
 ```
-Ton laptop ──WireGuard──▶ tailscale serve (:443 HTTPS, cert *.ts.net) ──▶ 127.0.0.1:9100 (vps-monitor)
-                           └ ajoute Tailscale-User-Login
+Your laptop ──WireGuard──▶ tailscale serve (:443 HTTPS, *.ts.net cert) ──▶ 127.0.0.1:9100 (vps-monitor)
+                            └ adds Tailscale-User-Login
 ```
 
-1. Le binaire n'écoute **que sur `127.0.0.1`** : rien n'est exposé, même sans UFW.
-2. `tailscale serve` le publie sur le tailnet en HTTPS et injecte l'identité (`Tailscale-User-Login`) du pair
-   authentifié.
-3. Le moniteur **refuse toute requête sans cette identité** (403), et filtre par `ALLOWED_TAILSCALE_USERS` si
-   renseigné. Les nœuds taggés (`tag:ci`) n'ont pas d'identité utilisateur, donc pas d'accès.
+1. The binary listens **only on `127.0.0.1`**: nothing is exposed, even without a firewall.
+2. `tailscale serve` publishes it on the tailnet over HTTPS and injects the identity (`Tailscale-User-Login`) of
+   the authenticated peer.
+3. The monitor **rejects any request without that identity** (403), and filters on `ALLOWED_TAILSCALE_USERS` if
+   set. Tagged nodes (`tag:ci`) have no user identity, so no access.
 
-### Prérequis Tailscale (admin console, une fois)
+### Tailscale prerequisites (admin console, once)
 
-**DNS** → activer *MagicDNS* et *HTTPS Certificates*.
+**DNS** → enable *MagicDNS* and *HTTPS Certificates*.
 
-**Access Controls** → ajouter le port 443 à la règle admin existante :
+**Access Controls** → add port 443 to the existing admin rule:
 
 ```jsonc
 { "action": "accept", "src": ["autogroup:admin"], "dst": ["tag:vps:22,443"] },
 ```
 
-La CI (`tag:ci`) reste limitée à `tag:vps:22`.
+CI (`tag:ci`) stays limited to `tag:vps:22`.
 
-## Installation et déploiement
+## Installation and deployment
 
-Chaîne de confiance : **build en CI, signature cosign keyless,
-vérification côté VPS avant toute installation, health-gate + rollback**.
+Chain of trust: **build in CI, keyless cosign signature, verification on the server before any install,
+health gate + rollback**.
 
 ```
-git push main ─▶ GitHub Actions : gofmt/vet/tests → govulncheck → build statique → tar
-                 → cosign sign-blob (keyless, OIDC du workflow) ─(tailnet, tag:ci)─▶
-app-monitor@VPS (forced-command) ─▶ sudo -n vps-monitor-deploy
-    vérifie l'archive (contenu exact) → cosign verify-blob (identité = ce workflow sur main)
-    → installe binaire + unité → restart → /healthz doit répondre la NOUVELLE version
-    → sinon rollback automatique vers la version précédente
+git push main ─▶ GitHub Actions: gofmt/vet/tests → govulncheck → static build → tar
+                 → cosign sign-blob (keyless, workflow OIDC) ─(tailnet, tag:ci)─▶
+app-monitor@server (forced-command) ─▶ sudo -n vps-monitor-deploy
+    checks the archive (exact content) → cosign verify-blob (identity = this workflow on main)
+    → installs binary + unit → restart → /healthz must report the NEW version
+    → otherwise automatic rollback to the previous version
 ```
 
-- `deploy/ci/vps-monitor-deploy` est **l'ancre de confiance** : installé une fois en root, il
-  n'est jamais livré par la CI (elle ne peut donc pas assouplir sa propre vérification).
-- `app-monitor` ne peut exécuter **que** ce script, sans argument (`sudoers`), via une clé en
-  `restrict,command=…` dont le `authorized_keys` appartient à root.
-- Testé en environnement isolé : archive invalide, fichier en trop, traversée `../`, signature
-  invalide → rejet sans rien toucher ; binaire qui ne démarre pas → rollback.
+- `deploy/ci/vps-monitor-deploy` is the **trust anchor**: installed once as root, it is never shipped by CI
+  (so CI cannot loosen its own verification).
+- `app-monitor` can run **only** this script, with no argument (`sudoers`), through a key restricted with
+  `restrict,command=…` whose `authorized_keys` is owned by root.
+- Tested in isolation: invalid archive, extra file, `../` traversal, invalid signature → rejected without
+  touching anything; a binary that does not start → rollback.
 
-### Première installation (une fois)
+### First installation (once)
 
-1. **Tailscale** (admin console) : *DNS → HTTPS Certificates* activé ; ACL :
+1. **Tailscale** (admin console): *DNS → HTTPS Certificates* enabled; ACL:
    ```jsonc
    { "action": "accept", "src": ["autogroup:admin"], "dst": ["tag:vps:22,443"] },
    { "action": "accept", "src": ["tag:ci"],          "dst": ["tag:vps:22"] }
    ```
-   (vérifier que `tag:ci` n'a **pas** 443 : la CI ne doit pas lire le dashboard).
-2. **Service** : `make deploy-manual` (copie + `sudo deploy/install.sh`) — crée l'utilisateur
-   `vps-monitor`, l'unité durcie, `/etc/vps-monitor/config.env`, `tailscale serve --https=443`.
-3. **CI** : générer la clé `ssh-keygen -t ed25519 -N '' -C gha-vps-monitor -f ci_monitor`, puis
-   sur le VPS `sudo bash deploy/ci/bootstrap-ci.sh ci_monitor.pub <owner>/vps-monitor` ; il
-   affiche les secrets GitHub à créer (`VPS_HOST`, `VPS_SSH_PORT`, `VPS_KNOWN_HOSTS`) ; y ajouter
-   `VPS_SSH_KEY` (clé privée, puis **supprimer la copie locale**) et `TS_OAUTH_CLIENT_ID/SECRET`.
+   (make sure `tag:ci` does **not** get 443: CI must not read the dashboard).
+2. **Service**: `make deploy-manual` (copy + `sudo deploy/install.sh`) creates the `vps-monitor` user, the
+   hardened unit, `/etc/vps-monitor/config.env` and `tailscale serve --https=443`.
+3. **CI**: generate the key with `ssh-keygen -t ed25519 -N '' -C gha-vps-monitor -f ci_monitor`, then on the
+   server run `sudo bash deploy/ci/bootstrap-ci.sh ci_monitor.pub <owner>/vps-monitor`; it prints the GitHub
+   secrets to create (`VPS_HOST`, `VPS_SSH_PORT`, `VPS_KNOWN_HOSTS`); add `VPS_SSH_KEY` (private key, then
+   **delete the local copy**) and `TS_OAUTH_CLIENT_ID/SECRET`. Finally set the repository variable
+   `DEPLOY_ENABLED=true` (without it, CI only tests and builds).
 
-Ensuite : **`git push` sur `main`** = déploiement. `make deploy-manual` reste la procédure de secours.
+From then on: **`git push` to `main`** = deployment. `make deploy-manual` remains the fallback.
 
-### Configuration (`/etc/vps-monitor/config.env`, conservée entre déploiements)
+### Configuration (`/etc/vps-monitor/config.env`, kept across deployments)
 
-- **`ALLOWED_TAILSCALE_USERS`** : ton login Tailscale.
-- **`CF_ZONE_ID`** : page *Overview* de la zone Cloudflare.
-- **Token Cloudflare** (*Zone · Analytics · Read*, lecture seule) : **pas** dans `config.env` mais en
-  credential systemd, jamais exposé dans l'environnement du processus :
+- **`ALLOWED_TAILSCALE_USERS`**: your Tailscale login.
+- **`CF_ZONE_ID`**: from the Cloudflare zone *Overview* page.
+- **Cloudflare token** (*Zone · Analytics · Read*, read-only): **not** in `config.env` but stored as a systemd
+  credential, never exposed in the process environment:
   ```bash
-  sudo install -m 600 /dev/stdin /etc/credstore/vps-monitor.cf_api_token   # coller, puis Ctrl-D
+  sudo install -m 600 /dev/stdin /etc/credstore/vps-monitor.cf_api_token   # paste, then Ctrl-D
   sudo systemctl restart vps-monitor
   ```
 
-## Points d'attention
+## Things to know
 
-- **SIEM** : l'installation crée une unité dans `/etc/systemd/system/`. Une alerte « fichier sensible modifié » du
-  `siem-agent` à ce moment-là est **attendue**.
-- `/etc/cloudflared/config.yml` doit être lisible par `vps-monitor` (`chmod 644`, il ne contient aucun secret ;
-  le credential du tunnel est le `.json` à part, qui reste en 600). Sinon, déclare les sites via `SITES=`.
-- Données Cloudflare : Analytics 24 h sur le dataset « adaptive » (précis par domaine) ; historique 30 j au niveau
-  zone (`uniques` = IP uniques, jour UTC). Cache 5 min pour rester très loin des quotas d'API.
-- L'historique CPU/RAM/réseau (1 h) est en mémoire : il repart de zéro à chaque redémarrage du service.
-- **Ce dashboard ne remplace pas un uptime externe** : il tourne SUR le VPS et tombe
-  avec lui. Garder un uptime externe sur chaque domaine public.
-- Les **workers** (services Quadlet sans port, ex. `mailer`) sont découverts via les cgroups
-  des utilisateurs `app-*` ; s'ils disparaissent, une alerte « arrêté » est levée.
+- **SIEM**: installation creates a unit in `/etc/systemd/system/`. A "sensitive file modified" alert from
+  [mini-siem](https://github.com/mchahb/mini-siem) at that moment is **expected**.
+- `/etc/cloudflared/config.yml` must be readable by `vps-monitor` (`chmod 644`; it holds no secret, the tunnel
+  credential is the separate `.json`, which stays 600). Otherwise, declare sites with `SITES=`.
+- Cloudflare data: 24 h analytics on the "adaptive" dataset (accurate per domain); 30-day history at zone level
+  (`uniques` = unique IPs, UTC day). 5 min cache to stay far below API quotas.
+- CPU/RAM/network history (1 h) is in memory: it restarts from zero whenever the service restarts.
+- **This dashboard does not replace external uptime monitoring**: it runs ON the server and goes down with it.
+  Keep an external uptime check on each public domain.
+- **Workers** (Quadlet services without a port, e.g. `mailer`) are discovered through the cgroups of `app-*`
+  users; if they disappear, a "stopped" alert is raised.
 
-## Développement
+## Development
 
 ```bash
-make test        # go vet + tests unitaires (parseurs /proc, ingress, journald, Cloudflare)
-make run         # http://127.0.0.1:9100, sans exigence d'identité Tailscale
-CF_DEMO=true make run   # idem avec des données de visite fictives
+make test        # go vet + unit tests (/proc, ingress, journald and Cloudflare parsers)
+make run         # http://127.0.0.1:9100, no Tailscale identity required
+CF_DEMO=true make run   # same, with fake visitor data
 ```
 
-Désinstaller : `sudo tailscale serve --https=443 off && sudo systemctl disable --now vps-monitor && sudo rm -rf /usr/local/bin/vps-monitor /etc/vps-monitor /etc/systemd/system/vps-monitor.service && sudo userdel vps-monitor`.
+Uninstall: `sudo tailscale serve --https=443 off && sudo systemctl disable --now vps-monitor && sudo rm -rf /usr/local/bin/vps-monitor /etc/vps-monitor /etc/systemd/system/vps-monitor.service && sudo userdel vps-monitor`.
